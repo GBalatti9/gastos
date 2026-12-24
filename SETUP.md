@@ -205,7 +205,7 @@ git push -u origin main
 | `/api/cron/auto-pagar` | 08:00 UTC (05:00 ART) | Marca pagadas las cuotas vencidas |
 | `/api/cron/recurrentes` | 09:00 UTC (06:00 ART) | Genera las cuotas del mes actual y el siguiente de los gastos recurrentes (idempotente) |
 | `/api/cron/recordatorios` | 12:00 UTC (09:00 ART) | Email con las cuotas que vencen en 7 días |
-| `/api/cron/recordatorio-carga` | 00:00 UTC (21:00 ART) | Si hay consumos importados sin revisar: push con el resumen. Si no, y ese día no cargaste ningún gasto: recordatorio. Sin push, va por email |
+| `/api/cron/recordatorio-carga` | 00:00 UTC (21:00 ART) | Si hay consumos importados sin revisar: push con el resumen y la pregunta por lo pagado con Mercado Pago, que no entra solo. Si no, y ese día no cargaste ningún gasto a mano: recordatorio. Sin push, va por email |
 | `/api/cron/inversion-alertas` | 00:30 UTC (21:30 ART) | Inversión: fin de mes sin aporte, o cobro extra sin invertir (push o email) |
 
 ### 7.4 Instalar en el celular (PWA)

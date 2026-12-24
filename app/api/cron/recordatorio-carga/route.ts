@@ -2,30 +2,16 @@ import { NextResponse } from 'next/server'
 import { getGastos, getConsumos, getPushSubs, asegurarHojas, HOJA_PUSH_SUBS } from '@/lib/google-sheets'
 import { enviarPush } from '@/lib/push'
 import { enviarEmailRecordatorioCarga, enviarEmailRecordatorioRevisar } from '@/lib/email'
-import { pendientesDeRevisar, type ConsumoPendiente } from '@/lib/consumos/importar'
-import { fmtARS, fmtUSD } from '@/lib/format'
+import { pendientesDeRevisar } from '@/lib/consumos/importar'
+import { PREGUNTA_A_MANO, cargoAMano, resumirPendientes } from '@/lib/consumos/aviso'
 import { getUsers } from '@/lib/users'
-import { hoyAR, fechaARDeTimestamp } from '@/lib/dates'
-
-function resumirPendientes(pendientes: ConsumoPendiente[]) {
-  const n = pendientes.length
-  const nombres = pendientes.slice(0, 3).map(({ gasto: g }) =>
-    `${g.descripcion} ${g.moneda === 'USD' ? fmtUSD(g.monto_total, 2) : fmtARS(g.monto_total)}`)
-  const resto = n - nombres.length
-  return {
-    titulo: n === 1 ? 'Tenés 1 gasto para revisar' : `Tenés ${n} gastos para revisar`,
-    detalle: `${nombres.join(', ')}${resto > 0 ? ` y ${resto} más` : ''}. ¿Personal o 50/50?`,
-  }
-}
+import { hoyAR } from '@/lib/dates'
 
 /**
  * Aviso de fin del día. Corre a las 21:00 ART (00:00 UTC, ver vercel.json).
- * Si hay consumos importados sin revisar, avisa eso (y nada más: un solo aviso
- * por noche). Si no, para cada usuario: si hoy no cargó ningún gasto, le manda push a sus
- * dispositivos; si no tiene ninguno suscripto, email.
- *
- * "Cargó hoy" = existe un gasto con creado_por = su email cuyo id (que es
- * Date.now() al crearlo) cae en el día de hoy en Argentina.
+ * Un solo aviso por noche y por usuario: si hay consumos importados sin revisar,
+ * avisa eso y pregunta por lo que no entra solo (Mercado Pago). Si no, y hoy no
+ * anotó nada a mano, le recuerda cargar. Va por push; sin dispositivos, por email.
  */
 export async function GET(req: Request) {
   const authHeader = req.headers.get('authorization')
@@ -47,7 +33,7 @@ export async function GET(req: Request) {
     if (pendientes.length > 0) {
       const { titulo, detalle } = resumirPendientes(pendientes)
       try {
-        const enviados = await enviarPush(user.email, { title: titulo, body: detalle, url: '/revisar', tag: 'revisar-consumos' })
+        const enviados = await enviarPush(user.email, { title: titulo, body: `${PREGUNTA_A_MANO} Para revisar: ${detalle}`, url: '/revisar', tag: 'revisar-consumos' })
         if (enviados === 0) await enviarEmailRecordatorioRevisar(user, titulo, detalle, `${base}/revisar`)
         resultado[user.email] = `${pendientes.length} para revisar: ${enviados > 0 ? 'push' : 'email'}`
       } catch (err) {
@@ -57,21 +43,17 @@ export async function GET(req: Request) {
       continue
     }
 
-    const cargoHoy = gastos.some(g => {
-      if (g.creado_por !== user.email) return false
-      const ms = Number(g.id)
-      return Number.isFinite(ms) && fechaARDeTimestamp(ms) === hoy
-    })
-    if (cargoHoy) {
+    if (cargoAMano(gastos, consumos, user.email, hoy)) {
       resultado[user.email] = 'cargó hoy, sin aviso'
       continue
     }
 
+    const importa = consumos.some(c => c.email === user.email)
     const tieneSubs = subs.some(s => s.email === user.email)
     if (tieneSubs) {
       const enviados = await enviarPush(user.email, {
         title: '¿Gastaste algo hoy?',
-        body: 'Todavía no cargaste nada. Tocá para anotarlo antes de que se te olvide.',
+        body: importa ? `Lo de la tarjeta entra solo. ${PREGUNTA_A_MANO}` : 'Todavía no cargaste nada. Tocá para anotarlo antes de que se te olvide.',
         url: '/dashboard?nuevo=1',
         tag: 'recordatorio-carga',
       })
