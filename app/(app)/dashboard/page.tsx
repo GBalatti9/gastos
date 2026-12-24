@@ -1,9 +1,11 @@
 import { auth } from '@/lib/auth'
-import { getGastos, getPagos, getCategorias } from '@/lib/google-sheets'
+import { getGastos, getPagos, getCategorias, getConsumos } from '@/lib/google-sheets'
 import { calcularSaldoAcumulado } from '@/lib/saldo'
 import { resumenPorMes, promedioMensual } from '@/lib/metricas'
 import { cuentaComoGasto, esCompartido, esLiquidacion } from '@/lib/gastos-utils'
 import { mesActualAR, mesAnterior, primerDiaDelMes } from '@/lib/dates'
+import { pendientesDeRevisar } from '@/lib/consumos/importar'
+import { RevisarBanner } from '@/components/revisar/revisar-banner'
 import { DeudaCard } from '@/components/dashboard/deuda-card'
 import { SectionCards } from '@/components/dashboard/section-cards'
 import { ChartGastos, ChartPoint } from '@/components/dashboard/chart-gastos'
@@ -24,10 +26,11 @@ export default async function DashboardPage() {
   const mesActual = mesActualAR()
   const mesPrev = mesAnterior(mesActual)
 
-  const [gastos, pagos, categorias] = await Promise.all([
+  const [gastos, pagos, categorias, consumos] = await Promise.all([
     getGastos(),
     getPagos(),
     getCategorias(),
+    getConsumos(),
   ])
 
   const [u1, u2] = getUsers()
@@ -97,6 +100,8 @@ export default async function DashboardPage() {
 
   return (
     <div className="flex flex-col gap-4 md:gap-6">
+      <RevisarBanner cantidad={pendientesDeRevisar(consumos, gastos, usuarioEmail).length} />
+
       <DeudaCard saldoARS={saldoARS} saldoUSD={saldoUSD} usuarioEmail={usuarioEmail} />
 
       <SectionCards

@@ -1,13 +1,27 @@
 import { NextResponse } from 'next/server'
-import { getGastos, getPushSubs, asegurarHojas, HOJA_PUSH_SUBS } from '@/lib/google-sheets'
+import { getGastos, getConsumos, getPushSubs, asegurarHojas, HOJA_PUSH_SUBS } from '@/lib/google-sheets'
 import { enviarPush } from '@/lib/push'
-import { enviarEmailRecordatorioCarga } from '@/lib/email'
+import { enviarEmailRecordatorioCarga, enviarEmailRecordatorioRevisar } from '@/lib/email'
+import { pendientesDeRevisar, type ConsumoPendiente } from '@/lib/consumos/importar'
+import { fmtARS, fmtUSD } from '@/lib/format'
 import { getUsers } from '@/lib/users'
 import { hoyAR, fechaARDeTimestamp } from '@/lib/dates'
 
+function resumirPendientes(pendientes: ConsumoPendiente[]) {
+  const n = pendientes.length
+  const nombres = pendientes.slice(0, 3).map(({ gasto: g }) =>
+    `${g.descripcion} ${g.moneda === 'USD' ? fmtUSD(g.monto_total, 2) : fmtARS(g.monto_total)}`)
+  const resto = n - nombres.length
+  return {
+    titulo: n === 1 ? 'Tenés 1 gasto para revisar' : `Tenés ${n} gastos para revisar`,
+    detalle: `${nombres.join(', ')}${resto > 0 ? ` y ${resto} más` : ''}. ¿Personal o 50/50?`,
+  }
+}
+
 /**
- * Recordatorio de carga. Corre a las 21:00 ART (00:00 UTC, ver vercel.json).
- * Para cada usuario: si hoy no cargó ningún gasto, le manda push a sus
+ * Aviso de fin del día. Corre a las 21:00 ART (00:00 UTC, ver vercel.json).
+ * Si hay consumos importados sin revisar, avisa eso (y nada más: un solo aviso
+ * por noche). Si no, para cada usuario: si hoy no cargó ningún gasto, le manda push a sus
  * dispositivos; si no tiene ninguno suscripto, email.
  *
  * "Cargó hoy" = existe un gasto con creado_por = su email cuyo id (que es
@@ -20,14 +34,29 @@ export async function GET(req: Request) {
   }
 
   await asegurarHojas(HOJA_PUSH_SUBS)
-  const [gastos, subs] = await Promise.all([getGastos(), getPushSubs()])
+  const [gastos, subs, consumos] = await Promise.all([getGastos(), getPushSubs(), getConsumos()])
   const hoy = hoyAR()
   const baseUrl = process.env.NEXTAUTH_URL || 'https://localhost:3000'
-  const url = `${baseUrl.replace(/\/$/, '')}/dashboard?nuevo=1`
+  const base = baseUrl.replace(/\/$/, '')
+  const url = `${base}/dashboard?nuevo=1`
 
   const resultado: Record<string, string> = {}
 
   for (const user of getUsers()) {
+    const pendientes = pendientesDeRevisar(consumos, gastos, user.email)
+    if (pendientes.length > 0) {
+      const { titulo, detalle } = resumirPendientes(pendientes)
+      try {
+        const enviados = await enviarPush(user.email, { title: titulo, body: detalle, url: '/revisar', tag: 'revisar-consumos' })
+        if (enviados === 0) await enviarEmailRecordatorioRevisar(user, titulo, detalle, `${base}/revisar`)
+        resultado[user.email] = `${pendientes.length} para revisar: ${enviados > 0 ? 'push' : 'email'}`
+      } catch (err) {
+        console.error('Error avisando consumos para revisar:', err)
+        resultado[user.email] = 'error al avisar para revisar'
+      }
+      continue
+    }
+
     const cargoHoy = gastos.some(g => {
       if (g.creado_por !== user.email) return false
       const ms = Number(g.id)

@@ -12,6 +12,7 @@ const titles: Record<string, string> = {
   '/gastos': 'Gastos',
   '/personal': 'Mis finanzas',
   '/inversion': 'Inversión',
+  '/revisar': 'Revisar gastos',
   '/configuracion': 'Ajustes',
 }
 

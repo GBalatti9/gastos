@@ -72,6 +72,11 @@ fecha | valor | fuente
 email | endpoint | p256dh | auth | user_agent | created_at
 ```
 
+**Hoja "consumos_importados"** — se crea sola. Un registro por mail de consumo (evita cargarlo dos veces y guarda si ya se revisó):
+```
+message_id | email | gasto_id | origen | estado | comercio | fecha | hora | duplicado_de
+```
+
 **Módulo de inversión** — 5 hojas, todas con `email` (cada usuario ve solo lo suyo). **Se crean solas** la primera vez que entrás a `/inversion`; esto es solo de referencia:
 ```
 inv_metas:       email | monto_objetivo_usd | fecha_objetivo | aporte_base_usd | ingreso_base_ars | pct_extra | fecha_inicio | desriesgo_etapas
@@ -142,6 +147,9 @@ USER_2_EMAIL=pareja@gmail.com
 # Cron (solo producción)
 CRON_SECRET=   # generalo con: openssl rand -base64 32
 
+# Importación de consumos de tarjeta (ver sección 8)
+IMPORTAR_SECRET=   # generalo con: openssl rand -base64 32
+
 # Notificaciones push (PWA). Generalas con: npx web-push generate-vapid-keys
 NEXT_PUBLIC_VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_KEY=
@@ -197,11 +205,27 @@ git push -u origin main
 | `/api/cron/auto-pagar` | 08:00 UTC (05:00 ART) | Marca pagadas las cuotas vencidas |
 | `/api/cron/recurrentes` | 09:00 UTC (06:00 ART) | Genera las cuotas del mes actual y el siguiente de los gastos recurrentes (idempotente) |
 | `/api/cron/recordatorios` | 12:00 UTC (09:00 ART) | Email con las cuotas que vencen en 7 días |
-| `/api/cron/recordatorio-carga` | 00:00 UTC (21:00 ART) | Si ese día no cargaste ningún gasto: push al celular, o email si no tenés push |
+| `/api/cron/recordatorio-carga` | 00:00 UTC (21:00 ART) | Si hay consumos importados sin revisar: push con el resumen. Si no, y ese día no cargaste ningún gasto: recordatorio. Sin push, va por email |
 | `/api/cron/inversion-alertas` | 00:30 UTC (21:30 ART) | Inversión: fin de mes sin aporte, o cobro extra sin invertir (push o email) |
 
 ### 7.4 Instalar en el celular (PWA)
 Abrí la app en el navegador del teléfono → Ajustes → "Instalar en el celular". En iPhone es Safari → Compartir → Agregar a inicio. Una vez instalada, activá "Recordatorios" en Ajustes para recibir las notificaciones push.
+
+---
+
+## 8. Consumos de tarjeta automáticos
+
+Un Apps Script en tu Gmail busca cada 10 minutos los avisos de consumo y se los pasa a `/api/importar/consumos`. La app los carga como gasto **personal** y quedan en `/revisar` para confirmarlos, pasarlos a 50/50 o descartarlos. Hoy lee los avisos de Mastercard (`alertas@misconsultas.com.ar`).
+
+1. En la app, cargá la tarjeta en Ajustes con sus últimos 4 dígitos, cierre y vencimiento.
+2. Generá una clave (`openssl rand -base64 32`), cargala en Vercel como `IMPORTAR_SECRET` y volvé a desplegar.
+3. Con la cuenta de Gmail que recibe los avisos, creá un proyecto en [script.google.com](https://script.google.com).
+4. En Configuración del proyecto, activá "Mostrar el archivo de manifiesto appsscript.json" y agregá las propiedades `APP_URL` e `IMPORTAR_SECRET`.
+5. Pegá el contenido de `apps-script/appsscript.json` y `apps-script/Codigo.gs`.
+6. Ejecutá `probar` y autorizá los permisos (Gmail es de solo lectura). Muestra en el registro cómo se cargarían los últimos consumos, sin guardar nada.
+7. Ejecutá `instalar`. Desde ese momento se cargan los consumos nuevos; los anteriores no.
+
+Las compras rechazadas se ignoran. Si llega un mail que la app no entiende (por ejemplo una devolución), la corrida falla, Google te avisa por mail y se reintenta durante 7 días. Para frenarlo, ejecutá `desinstalar`.
 
 ## Scripts útiles
 ```bash

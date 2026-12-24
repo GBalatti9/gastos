@@ -1,5 +1,5 @@
 import { google } from 'googleapis'
-import { Gasto, Pago, Categoria, Moneda, TipoDivision, TipoCambio, MetodoPago, TarjetaCredito, PushSub } from './types'
+import { Gasto, Pago, Categoria, Moneda, TipoDivision, TipoCambio, MetodoPago, TarjetaCredito, PushSub, ConsumoImportado } from './types'
 
 function getAuth() {
   const privateKey = process.env.GOOGLE_PRIVATE_KEY!.replace(/\\n/g, '\n')
@@ -83,8 +83,8 @@ export async function getGastoById(id: string): Promise<Gasto | null> {
   return gastos.find(g => g.id === id) || null
 }
 
-export async function createGasto(data: Omit<Gasto, 'id'>): Promise<Gasto> {
-  const nextId = Date.now().toString()
+export async function createGasto(data: Omit<Gasto, 'id'> & { id?: string }): Promise<Gasto> {
+  const nextId = data.id ?? Date.now().toString()
 
   const row = [
     nextId,
@@ -424,6 +424,46 @@ export async function deletePushSub(endpoint: string): Promise<void> {
     range: `push_subs!A${rowIndex + 1}:F${rowIndex + 1}`,
     valueInputOption: 'RAW',
     requestBody: { values: [['', '', '', '', '', '']] },
+  })
+}
+
+// ─── Consumos importados ──────────────────────────────────────────────────────
+
+export const HOJA_CONSUMOS: Record<string, string[]> = {
+  consumos_importados: ['message_id', 'email', 'gasto_id', 'origen', 'estado', 'comercio', 'fecha', 'hora', 'duplicado_de'],
+}
+
+export async function getConsumos(): Promise<ConsumoImportado[]> {
+  await asegurarHojas(HOJA_CONSUMOS)
+  const rows = await leerFilas('consumos_importados!A2:I')
+  return rows.filter(r => r[0]).map(r => ({
+    message_id: r[0],
+    email: r[1] || '',
+    gasto_id: r[2] || '',
+    origen: r[3] || '',
+    estado: r[4] as ConsumoImportado['estado'],
+    comercio: r[5] || '',
+    fecha: r[6] || '',
+    hora: r[7] || '',
+    duplicado_de: r[8] || '',
+  }))
+}
+
+export async function createConsumo(c: ConsumoImportado): Promise<void> {
+  await agregarFilas('consumos_importados!A:I', [[
+    c.message_id, c.email, c.gasto_id, c.origen, c.estado, c.comercio, c.fecha, c.hora, c.duplicado_de,
+  ]])
+}
+
+export async function setConsumoEstado(messageId: string, estado: ConsumoImportado['estado']): Promise<void> {
+  const rows = await leerFilas('consumos_importados!A:A')
+  const rowIndex = rows.findIndex(r => r[0] === messageId)
+  if (rowIndex === -1) throw new Error(`Consumo ${messageId} no encontrado`)
+  await getSheets().spreadsheets.values.update({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `consumos_importados!E${rowIndex + 1}`,
+    valueInputOption: 'RAW',
+    requestBody: { values: [[estado]] },
   })
 }
 
