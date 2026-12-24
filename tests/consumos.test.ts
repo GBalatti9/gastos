@@ -2,7 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { parsearMensaje, type MensajeCrudo } from '../lib/consumos/parser'
+import { cargoAMano, resumirPendientes } from '../lib/consumos/aviso'
 import { importarMensajes, nombreDeComercio, pendientesDeRevisar, type RepoConsumos } from '../lib/consumos/importar'
+import { fechaARDeTimestamp } from '../lib/dates'
 import type { ConsumoImportado, Gasto, Pago } from '../lib/types'
 
 const AHORA = 1_790_000_000_000
@@ -164,4 +166,23 @@ test('aprende nombre y categoría del comercio ya revisado, pero entra personal'
 test('nombres de comercio legibles', () => {
   assert.equal(nombreDeComercio('MERPAGO*CAFE DEL SUR'), 'Cafe Del Sur')
   assert.equal(nombreDeComercio('WWW.TIENDA.COM'), 'www.tienda.com')
+})
+
+test('un consumo importado no cuenta como cargado a mano', async () => {
+  const { db, repo } = planilla()
+  await importar(repo, [mail()])
+  const dia = fechaARDeTimestamp(AHORA)
+  assert.equal(cargoAMano(db.gastos, db.consumos, EMAIL, dia), false)
+  const aMano = { ...db.gastos[0], id: String(AHORA + 5000) }
+  assert.equal(cargoAMano([...db.gastos, aMano], db.consumos, EMAIL, dia), true)
+  assert.equal(cargoAMano([...db.gastos, aMano], db.consumos, 'b@test.com', dia), false)
+  assert.equal(cargoAMano([...db.gastos, aMano], db.consumos, EMAIL, '2020-01-01'), false)
+})
+
+test('el aviso nombra hasta tres gastos', async () => {
+  const { db, repo } = planilla()
+  await importar(repo, ['A', 'B', 'C', 'D'].map((c, i) => mail({ comercio: c }, `m${i}`)))
+  const { titulo, detalle } = resumirPendientes(pendientesDeRevisar(db.consumos, db.gastos, EMAIL))
+  assert.equal(titulo, 'Tenés 4 gastos para revisar')
+  assert.match(detalle, / y 1 más\. ¿Personal o 50\/50\?$/)
 })

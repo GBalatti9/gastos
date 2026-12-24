@@ -1,6 +1,7 @@
 import {
   Html, Head, Body, Container, Heading, Text, Button, Hr, Preview
 } from '@react-email/components'
+import { PREGUNTA_A_MANO } from '@/lib/consumos/aviso'
 import { AppUser } from '@/lib/users'
 
 interface Props {
@@ -21,6 +22,7 @@ export function RecordatorioRevisarEmail({ destinatario, titulo, detalle, url }:
           <Text style={{ color: '#374151' }}>
             Hola {destinatario.nombre}, estos consumos se cargaron solos como personales: {detalle}
           </Text>
+          <Text style={{ color: '#374151' }}>{PREGUNTA_A_MANO}</Text>
           <Button
             href={url}
             style={{
