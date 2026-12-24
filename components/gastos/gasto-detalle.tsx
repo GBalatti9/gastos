@@ -24,7 +24,6 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { CheckCircle2, Circle, Loader2, Trash2, ArrowLeft, CreditCard, Pencil } from 'lucide-react'
-import Link from 'next/link'
 import { EditarGastoForm } from './editar-gasto-form'
 
 const METODO_LABELS: Record<string, string> = {
@@ -116,6 +115,13 @@ export function GastoDetalle({
     }
   }
 
+  /** A la pantalla desde la que se entró; si se llegó por un link directo, a la lista. */
+  function volver() {
+    const nav = (window as { navigation?: { canGoBack: boolean } }).navigation
+    if (nav ? nav.canGoBack : window.history.length > 1) router.back()
+    else router.push('/gastos')
+  }
+
   async function cancelarGasto() {
     setLoadingCancelar(true)
     try {
@@ -136,7 +142,7 @@ export function GastoDetalle({
       } catch {}
 
       toast.success('Gasto cancelado')
-      router.push('/gastos')
+      volver()
       router.refresh()
     } catch {
       toast.error('Error al cancelar el gasto')
@@ -181,7 +187,7 @@ export function GastoDetalle({
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" render={<Link href="/gastos" />} nativeButton={false} aria-label="Volver">
+        <Button variant="ghost" size="icon" onClick={volver} aria-label="Volver">
           <ArrowLeft />
         </Button>
         <div className="flex-1">

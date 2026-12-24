@@ -1,10 +1,14 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Check, CheckCheck, Copy, SlidersHorizontal, Trash2 } from 'lucide-react'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { OpcionesToggle } from '@/components/gastos/opciones-toggle'
@@ -36,39 +40,49 @@ const fmt = (n: number, moneda: Moneda) =>
 /** Coincide con el tope de /api/consumos/revisar. */
 const LOTE = 20
 const SALIDA_MS = 300
-/** Tras moverse la lista, cuánto se ignoran los toques en Confirmar y Descartar. */
+/** Tras moverse la lista, cuánto se ignoran los toques en Confirmar. */
 const PAUSA_MS = 700
 
 export function RevisarView({ items: iniciales, categorias }: Props) {
   const router = useRouter()
-  const [items, setItems] = useState(iniciales)
-  const [ediciones, setEdiciones] = useState<Record<string, Edicion>>(() =>
-    Object.fromEntries(iniciales.map(({ gasto: g }) => [
-      g.id, { descripcion: g.descripcion, categoria: g.categoria, division: g.tipo_division },
-    ])))
+  // Se deriva de los datos del servidor: al volver del detalle puede haber cambios.
+  const [resueltos, setResueltos] = useState<ReadonlySet<string>>(new Set())
+  const items = iniciales.filter((i) => !resueltos.has(i.gasto.id))
+  /** Solo lo que se tocó en esta pantalla y todavía no se guardó. */
+  const [cambios, setCambios] = useState<Record<string, Partial<Edicion>>>({})
   const [enviando, setEnviando] = useState<ReadonlySet<string>>(new Set())
   const [saliendo, setSaliendo] = useState<ReadonlySet<string>>(new Set())
 
-  // Al entrar o al salir una fila, los botones cambian de lugar bajo el dedo: un
-  // toque repetido caería sobre otro gasto.
+  // Al entrar, al salir una fila o al cerrarse un diálogo, los botones cambian
+  // bajo el dedo: un toque repetido confirmaría otro gasto.
   const enPausa = useRef(true)
+  const finPausa = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const pausar = useCallback(() => {
+    enPausa.current = true
+    clearTimeout(finPausa.current)
+    finPausa.current = setTimeout(() => { enPausa.current = false }, PAUSA_MS)
+  }, [])
   useEffect(() => {
-    const timer = setTimeout(() => { enPausa.current = false }, PAUSA_MS)
-    return () => clearTimeout(timer)
-  }, [items.length])
+    pausar()
+    return () => clearTimeout(finPausa.current)
+  }, [items.length, pausar])
 
   // Los posibles duplicados quedan afuera de "Confirmar todos": hay que mirarlos.
   const enLote = items.filter((i) => !i.duplicado && !saliendo.has(i.gasto.id))
   const ocupado = enviando.size > 0
 
   function editar(id: string, cambio: Partial<Edicion>) {
-    setEdiciones((prev) => ({ ...prev, [id]: { ...prev[id], ...cambio } }))
+    setCambios((prev) => ({ ...prev, [id]: { ...prev[id], ...cambio } }))
+  }
+
+  function edicionDe({ gasto: g }: ItemRevisar): Edicion {
+    return { descripcion: g.descripcion, categoria: g.categoria, division: g.tipo_division, ...cambios[g.id] }
   }
 
   async function enviar(seleccion: ItemRevisar[], accion: 'confirmar' | 'descartar') {
-    if (enPausa.current) return
+    if (accion === 'confirmar' && enPausa.current) return
     const ids = seleccion.map((i) => i.gasto.id)
-    if (accion === 'confirmar' && ids.some((id) => !ediciones[id].descripcion.trim())) {
+    if (accion === 'confirmar' && seleccion.some((i) => !edicionDe(i).descripcion.trim())) {
       toast.error('La descripción no puede quedar vacía')
       return
     }
@@ -79,8 +93,9 @@ export function RevisarView({ items: iniciales, categorias }: Props) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          items: seleccion.map(({ gasto }) => {
-            const e = ediciones[gasto.id]
+          items: seleccion.map((item) => {
+            const { gasto } = item
+            const e = edicionDe(item)
             if (accion === 'descartar') return { gasto_id: gasto.id, accion }
             return {
               gasto_id: gasto.id,
@@ -102,12 +117,12 @@ export function RevisarView({ items: iniciales, categorias }: Props) {
     if (fallaron > 0) toast.error(fallaron === 1 ? 'No se pudo guardar un gasto' : `No se pudieron guardar ${fallaron} gastos`)
     if (listos.length === 0) return
 
-    if (accion === 'descartar') toast.success('Gasto descartado')
+    if (accion === 'descartar') toast.success('Gasto eliminado')
     else toast.success(listos.length === 1 ? 'Gasto confirmado' : `${listos.length} gastos confirmados`)
-    enPausa.current = true // se libera cuando la lista termina de acomodarse
+    pausar()
     setSaliendo((prev) => new Set([...prev, ...listos]))
     setTimeout(() => {
-      setItems((prev) => prev.filter((i) => !listos.includes(i.gasto.id)))
+      setResueltos((prev) => new Set([...prev, ...listos]))
       router.refresh()
     }, SALIDA_MS)
   }
@@ -150,11 +165,12 @@ export function RevisarView({ items: iniciales, categorias }: Props) {
               <Fila
                 item={item}
                 categorias={categorias}
-                edicion={ediciones[item.gasto.id]}
+                edicion={edicionDe(item)}
                 enviando={enviando.has(item.gasto.id)}
                 onEditar={(c) => editar(item.gasto.id, c)}
                 onConfirmar={() => enviar([item], 'confirmar')}
-                onDescartar={() => enviar([item], 'descartar')}
+                onEliminar={() => enviar([item], 'descartar')}
+                onCerrarDialogo={pausar}
               />
             </div>
           </li>
@@ -185,10 +201,12 @@ interface FilaProps {
   enviando: boolean
   onEditar: (cambio: Partial<Edicion>) => void
   onConfirmar: () => void
-  onDescartar: () => void
+  onEliminar: () => void
+  onCerrarDialogo: () => void
 }
 
-function Fila({ item, categorias, edicion, enviando, onEditar, onConfirmar, onDescartar }: FilaProps) {
+function Fila({ item, categorias, edicion, enviando, onEditar, onConfirmar, onEliminar, onCerrarDialogo }: FilaProps) {
+  const [preguntando, setPreguntando] = useState(false)
   const { gasto, consumo, tarjeta, duplicado } = item
   return (
     <fieldset disabled={enviando} className="flex min-w-0 flex-col gap-3 border-b py-5 transition-opacity disabled:opacity-60">
@@ -259,9 +277,40 @@ function Fila({ item, categorias, edicion, enviando, onEditar, onConfirmar, onDe
           className="w-full sm:w-64"
         />
         <div className="flex flex-1 items-center gap-2 sm:justify-end">
-          <Button type="button" variant="ghost" size="icon-lg" aria-label="Descartar" title="Descartar" className="size-10" onClick={onDescartar}>
-            <Trash2 />
-          </Button>
+          <AlertDialog
+            open={preguntando}
+            onOpenChange={(abierto) => {
+              setPreguntando(abierto)
+              if (!abierto) onCerrarDialogo()
+            }}
+          >
+            <AlertDialogTrigger
+              render={<Button type="button" variant="ghost" size="icon-lg" aria-label="Eliminar" title="Eliminar" className="size-10" />}
+            >
+              <Trash2 />
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>¿Seguro que querés eliminar este gasto?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  &quot;{edicion.descripcion}&quot; por {fmt(gasto.monto_total, gasto.moneda)} deja de contar en tus gastos. No anula la compra en la tarjeta.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>No, mantener</AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  onClick={() => {
+                    setPreguntando(false)
+                    onCerrarDialogo()
+                    onEliminar()
+                  }}
+                >
+                  Sí, eliminar
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
           <Button
             variant="ghost"
             size="icon-lg"
