@@ -1,5 +1,7 @@
 import { auth } from '@/lib/auth'
-import { getGastos, getPagos, getCategorias } from '@/lib/google-sheets'
+import { getGastos, getPagos, getCategorias, getConsumos } from '@/lib/google-sheets'
+import { pendientesDeRevisar } from '@/lib/consumos/importar'
+import { RevisarBanner } from '@/components/revisar/revisar-banner'
 import { FinanzasCards, PagoDetalle } from '@/components/personal/finanzas-cards'
 import { ChartCategorias, CategoriaPoint } from '@/components/dashboard/chart-categorias'
 import { GastosDataTable } from '@/components/dashboard/gastos-data-table'
@@ -25,10 +27,11 @@ export default async function PersonalPage() {
   const mesActual = mesActualAR()
   const mesPrev = mesAnterior(mesActual)
 
-  const [gastos, todosPagos, categorias] = await Promise.all([
+  const [gastos, todosPagos, categorias, consumos] = await Promise.all([
     getGastos(),
     getPagos(),
     getCategorias(),
+    getConsumos(),
   ])
 
   // Tabla: todos los compartidos + solo MIS gastos personales (activos)
@@ -106,6 +109,8 @@ export default async function PersonalPage() {
 
   return (
     <div className="flex flex-col gap-4 md:gap-6">
+      <RevisarBanner cantidad={pendientesDeRevisar(consumos, gastos, email).length} />
+
       <ChartCategorias
         data={pieData}
         titulo="Mi costo por categoría"

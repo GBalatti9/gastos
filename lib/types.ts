@@ -23,6 +23,22 @@ export interface Gasto {
   creado_por?: string
 }
 
+/** Consumo de tarjeta cargado desde un mail. Hoja "consumos_importados". */
+export interface ConsumoImportado {
+  message_id: string
+  email: string
+  gasto_id: string
+  origen: string
+  /** `procesando`: se registró el mail pero falta terminar de crear el gasto. */
+  estado: 'procesando' | 'pendiente' | 'revisado' | 'descartado'
+  /** Tal como lo informa la tarjeta. */
+  comercio: string
+  fecha: string // YYYY-MM-DD
+  hora: string // HH:mm
+  /** Id del gasto cargado a mano que parece ser el mismo, o vacío. */
+  duplicado_de: string
+}
+
 export interface PushSub {
   email: string
   endpoint: string

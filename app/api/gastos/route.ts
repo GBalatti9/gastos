@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { getGastos, createGasto, createPagos, getTarjetaById } from '@/lib/google-sheets'
-import { addMonths, setDate, format } from 'date-fns'
-import { calcularFechaVencimientoCuota } from '@/lib/billing-cycle'
+import { format } from 'date-fns'
+import { construirPagos } from '@/lib/alta-gasto'
 
 export async function GET() {
   const session = await auth()
@@ -55,30 +55,17 @@ export async function POST(req: NextRequest) {
     creado_por: session.user?.email || '',
   })
 
-  // Generate payment rows
-  const montoPorCuota = parseFloat(monto_total) / numCuotas
   const esCredito = (body.metodo_pago === 'credito') && body.tarjeta_id
   const tarjeta = esCredito ? await getTarjetaById(body.tarjeta_id) : null
-
-  const pagos = Array.from({ length: numCuotas }, (_, i) => {
-    let fechaVenc: Date
-    if (esCargaInmediata) {
-      fechaVenc = fechaBase
-    } else if (tarjeta) {
-      fechaVenc = calcularFechaVencimientoCuota(fechaBase, i, tarjeta)
-    } else {
-      fechaVenc = setDate(addMonths(fechaBase, i), 1)
-    }
-    return {
-      gasto_id: gasto.id,
-      numero_cuota: i + 1,
-      monto: Math.round(montoPorCuota * 100) / 100,
-      fecha_vencimiento: format(fechaVenc, 'yyyy-MM-dd'),
-      fecha_pago: esCargaInmediata ? fechaCarga : null,
-      pagado_por: esCargaInmediata ? pagado_por : null,
-      estado: esCargaInmediata ? 'pagado' as const : 'pendiente' as const,
-    }
+  const cuotasPendientes = construirPagos({
+    gasto_id: gasto.id, monto_total: parseFloat(monto_total), cuotas: numCuotas, fecha_inicio: fechaCarga, tarjeta,
   })
+  // Carga inmediata: nace pagado, en la fecha del gasto
+  const pagos = esCargaInmediata
+    ? cuotasPendientes.map(p => ({
+        ...p, fecha_vencimiento: fechaCarga, fecha_pago: fechaCarga, pagado_por, estado: 'pagado' as const,
+      }))
+    : cuotasPendientes
 
   await createPagos(pagos)
 
