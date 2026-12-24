@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -36,6 +36,8 @@ const fmt = (n: number, moneda: Moneda) =>
 /** Coincide con el tope de /api/consumos/revisar. */
 const LOTE = 20
 const SALIDA_MS = 300
+/** Tras moverse la lista, cuánto se ignoran los toques en Confirmar y Descartar. */
+const PAUSA_MS = 700
 
 export function RevisarView({ items: iniciales, categorias }: Props) {
   const router = useRouter()
@@ -47,6 +49,14 @@ export function RevisarView({ items: iniciales, categorias }: Props) {
   const [enviando, setEnviando] = useState<ReadonlySet<string>>(new Set())
   const [saliendo, setSaliendo] = useState<ReadonlySet<string>>(new Set())
 
+  // Al entrar o al salir una fila, los botones cambian de lugar bajo el dedo: un
+  // toque repetido caería sobre otro gasto.
+  const enPausa = useRef(true)
+  useEffect(() => {
+    const timer = setTimeout(() => { enPausa.current = false }, PAUSA_MS)
+    return () => clearTimeout(timer)
+  }, [items.length])
+
   // Los posibles duplicados quedan afuera de "Confirmar todos": hay que mirarlos.
   const enLote = items.filter((i) => !i.duplicado && !saliendo.has(i.gasto.id))
   const ocupado = enviando.size > 0
@@ -56,6 +66,7 @@ export function RevisarView({ items: iniciales, categorias }: Props) {
   }
 
   async function enviar(seleccion: ItemRevisar[], accion: 'confirmar' | 'descartar') {
+    if (enPausa.current) return
     const ids = seleccion.map((i) => i.gasto.id)
     if (accion === 'confirmar' && ids.some((id) => !ediciones[id].descripcion.trim())) {
       toast.error('La descripción no puede quedar vacía')
@@ -93,6 +104,7 @@ export function RevisarView({ items: iniciales, categorias }: Props) {
 
     if (accion === 'descartar') toast.success('Gasto descartado')
     else toast.success(listos.length === 1 ? 'Gasto confirmado' : `${listos.length} gastos confirmados`)
+    enPausa.current = true // se libera cuando la lista termina de acomodarse
     setSaliendo((prev) => new Set([...prev, ...listos]))
     setTimeout(() => {
       setItems((prev) => prev.filter((i) => !listos.includes(i.gasto.id)))
@@ -119,18 +131,10 @@ export function RevisarView({ items: iniciales, categorias }: Props) {
 
   return (
     <div className="flex flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
-        <p className="text-sm text-muted-foreground">
-          <span className="font-semibold text-foreground">{items.length}</span>{' '}
-          {items.length === 1 ? 'gasto entró' : 'gastos entraron'} como personal desde tu tarjeta
-        </p>
-        {enLote.length > 1 && (
-          <Button size="lg" disabled={ocupado} onClick={() => enviar(enLote.slice(0, LOTE), 'confirmar')}>
-            {ocupado ? <Spinner data-icon="inline-start" /> : <CheckCheck data-icon="inline-start" />}
-            Confirmar {Math.min(enLote.length, LOTE)}
-          </Button>
-        )}
-      </div>
+      <p className="pb-4 text-sm text-muted-foreground">
+        <span className="font-semibold text-foreground">{items.length}</span>{' '}
+        {items.length === 1 ? 'gasto entró' : 'gastos entraron'} como personal desde tu tarjeta
+      </p>
 
       <ul className="border-t">
         {items.map((item, i) => (
@@ -156,6 +160,20 @@ export function RevisarView({ items: iniciales, categorias }: Props) {
           </li>
         ))}
       </ul>
+
+      {/* Va al final y no arriba: ahí queda justo donde estaba el acceso a esta
+          pantalla, y un toque repetido mientras carga confirmaba todo. */}
+      {enLote.length > 1 && (
+        <Button
+          size="lg"
+          className="mt-5 h-10 w-full sm:w-auto sm:self-end"
+          disabled={ocupado}
+          onClick={() => enviar(enLote.slice(0, LOTE), 'confirmar')}
+        >
+          {ocupado ? <Spinner data-icon="inline-start" /> : <CheckCheck data-icon="inline-start" />}
+          Confirmar {Math.min(enLote.length, LOTE)}
+        </Button>
+      )}
     </div>
   )
 }

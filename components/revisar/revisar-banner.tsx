@@ -1,5 +1,15 @@
-import Link from 'next/link'
+'use client'
+
+import Link, { useLinkStatus } from 'next/link'
 import { ChevronRight, Inbox } from 'lucide-react'
+import { Spinner } from '@/components/ui/spinner'
+
+/** Muestra que el toque se registró mientras carga la pantalla. */
+function Indicador() {
+  const { pending } = useLinkStatus()
+  if (pending) return <Spinner aria-label="Cargando" className="shrink-0" />
+  return <ChevronRight className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+}
 
 /** Acceso a los consumos importados que faltan revisar. No ocupa lugar si no hay. */
 export function RevisarBanner({ cantidad }: { cantidad: number }) {
@@ -16,7 +26,7 @@ export function RevisarBanner({ cantidad }: { cantidad: number }) {
         </span>
         <span className="hidden sm:inline"> · se cargaron solos desde tu tarjeta</span>
       </span>
-      <ChevronRight className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+      <Indicador />
     </Link>
   )
 }
